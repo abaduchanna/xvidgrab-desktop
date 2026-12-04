@@ -52,7 +52,7 @@ body {
 
 .ver {
   color: #71767b;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .videos {
@@ -124,7 +124,7 @@ body {
 }
 
 .badge {
-  font-size: 10px;
+  font-size: 11px;
   color: #1d9bf0;
   border: 1px solid #1d9bf0;
   border-radius: 999px;
@@ -190,7 +190,7 @@ body {
 
 .splash-tag {
   color: #71767b;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .splash-track {
@@ -228,7 +228,7 @@ body {
 
 .splash-status {
   color: #71767b;
-  font-size: 10.5px;
+  font-size: 11px;
   text-align: center;
   line-height: 1.4;
 }
@@ -339,7 +339,7 @@ body {
 }
 
 .q-chip {
-  font-size: 9px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.5px;
   color: #71767b;
@@ -629,7 +629,7 @@ body {
   color: #71767b;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -648,7 +648,7 @@ body {
   justify-content: space-between;
   padding: 10px 14px;
   color: #71767b;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .foot a {
@@ -658,4 +658,23 @@ body {
 
 .foot a:hover {
   text-decoration: underline;
+}
+
+/* Keyboard focus must always be visible (was missing on every control). */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #6ee7ef;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
