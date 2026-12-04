@@ -259,7 +259,7 @@ class TestGuiWiring:
 
     @staticmethod
     def _qt_source() -> str:
-        return (ROOT / "xvidgrab_desktop_qt.py").read_text(encoding="utf-8")
+        return (ROOT / "xvidgrab_desktop.py").read_text(encoding="utf-8")
 
     def test_share_opengl_contexts_before_qapplication(self):
         src = self._qt_source()
@@ -277,7 +277,7 @@ class TestGuiWiring:
         assert "xsearch.SearchCollector(" in src
 
     def test_spec_bundles_qtwebengine(self):
-        spec = (ROOT / "xvidgrab_desktop_qt.spec").read_text(encoding="utf-8")
+        spec = (ROOT / "xvidgrab_desktop.spec").read_text(encoding="utf-8")
         assert "PySide6.QtWebEngineWidgets" in spec
 
     def test_ci_byte_compiles_webview_module(self):

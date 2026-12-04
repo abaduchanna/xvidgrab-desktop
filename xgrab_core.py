@@ -30,7 +30,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 APP_NAME = "XVidGrab Desktop"
 
 USER_AGENT = (
@@ -663,6 +663,13 @@ def pick_format(item: VideoItem, max_height: int | None = None) -> VideoFormat:
 DOWNLOAD_RETRIES = 5          # extra attempts after the first one
 DOWNLOAD_BACKOFF_CAP = 15.0   # seconds between attempts (exponential, capped)
 DOWNLOAD_CHUNK_SIZE = 262144  # 256 KB reads keep big videos flowing
+# Parallel (segmented) download: one video is split into byte ranges that
+# download at the same time over separate connections, then land in place
+# inside one preallocated .part file.  X's CDN caps the speed of a single
+# connection, so this is what makes big videos fast.
+DOWNLOAD_CONNECTIONS = 32
+MIN_SEGMENT_SIZE = 256 * 1024   # never split finer than this per connection
+SEGMENT_RETRIES = 6             # per byte range, resumes where it stopped
 
 
 class _RetryDownload(Exception):
@@ -822,12 +829,169 @@ def _download_attempt(
         _discard_part("", meta_path)
 
 
+class _NoRangeSupport(Exception):
+    """Internal: server will not serve byte ranges - use one stream."""
+
+
+def _probe_ranges(url: str) -> int | None:
+    """Total size when *url* serves byte ranges (206 + Content-Range),
+    else None. Costs one tiny request (bytes=0-0)."""
+    req = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT, "Accept-Encoding": "identity",
+        "Range": "bytes=0-0",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            if (getattr(resp, "status", None) or 200) != 206:
+                return None
+            m = re.search(r"/(\d+)\s*$",
+                          (resp.headers.get("Content-Range") or "").strip())
+            return int(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def _plan_segments(total: int, connections: int) -> list[list[int]]:
+    """[[start, end_inclusive, done_bytes], ...] covering 0..total-1."""
+    n = max(1, min(connections, total // MIN_SEGMENT_SIZE))
+    size = -(-total // n)
+    return [[s, min(s + size, total) - 1, 0] for s in range(0, total, size)]
+
+
+def _fetch_segment(url, part_path, seg, lock, halt, chunk_size):
+    """Download one byte range into its place in *part_path*, resuming the
+    range on drops. Updates seg[2] (bytes done) under *lock*."""
+    start, end = seg[0], seg[1]
+    for attempt in range(SEGMENT_RETRIES + 1):
+        pos = start + seg[2]
+        if pos > end:
+            return
+        if halt.is_set():
+            raise _CancelledDownload()
+        req = urllib.request.Request(url, headers={
+            "User-Agent": USER_AGENT, "Accept-Encoding": "identity",
+            "Range": f"bytes={pos}-{end}",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                if (getattr(resp, "status", None) or 200) != 206:
+                    raise _NoRangeSupport()
+                with open(part_path, "r+b") as fh:
+                    fh.seek(pos)
+                    while pos <= end:
+                        if halt.is_set():
+                            raise _CancelledDownload()
+                        try:
+                            chunk = resp.read(min(chunk_size, end - pos + 1))
+                        except http.client.IncompleteRead as exc:
+                            chunk = exc.partial
+                            if chunk:
+                                fh.write(chunk)
+                                with lock:
+                                    seg[2] += len(chunk)
+                            raise _RetryDownload() from exc
+                        if not chunk:
+                            raise _RetryDownload()
+                        fh.write(chunk)
+                        pos += len(chunk)
+                        with lock:
+                            seg[2] += len(chunk)
+            return
+        except (_CancelledDownload, _NoRangeSupport):
+            raise
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 404, 410):
+                raise
+            last = exc
+        except (_RetryDownload, http.client.HTTPException, OSError) as exc:
+            last = exc
+        if attempt < SEGMENT_RETRIES:
+            delay = min(2 ** attempt, DOWNLOAD_BACKOFF_CAP)
+            if halt.wait(delay):
+                raise _CancelledDownload()
+    raise _RetryDownload(f"byte range {start}-{end} kept dropping ({last})")
+
+
+def _download_parallel(url, dest_path, part_path, meta_path, total,
+                       progress_cb, cancel_event, chunk_size, connections):
+    """Segmented download over *connections* parallel byte ranges.
+    Resumable: the per-range progress is kept in the .part.meta file."""
+    from concurrent.futures import ThreadPoolExecutor, FIRST_EXCEPTION, wait
+
+    segments = None
+    try:
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        if (meta.get("url") == url and meta.get("total") == total
+                and meta.get("segments")
+                and os.path.getsize(part_path) == total):
+            segments = [list(s) for s in meta["segments"]]
+    except (OSError, ValueError):
+        segments = None
+    if segments is None:
+        segments = _plan_segments(total, connections)
+        with open(part_path, "wb") as fh:
+            fh.truncate(total)          # preallocate; ranges write in place
+    lock = threading.Lock()
+    halt = threading.Event()   # stops every range: cancel or one range failed
+
+    def save_meta():
+        with lock:
+            snap = {"url": url, "total": total,
+                    "segments": [list(s) for s in segments]}
+        try:
+            with open(meta_path, "w", encoding="utf-8") as fh:
+                json.dump(snap, fh)
+        except OSError:
+            pass
+
+    save_meta()
+    pending = [s for s in segments if s[0] + s[2] <= s[1]]
+    pool = ThreadPoolExecutor(max_workers=max(1, len(pending)),
+                              thread_name_prefix="xvg-seg")
+    try:
+        futs = [pool.submit(_fetch_segment, url, part_path, s, lock,
+                            halt, chunk_size) for s in pending]
+        last_meta = time.monotonic()
+        while True:
+            done, not_done = wait(futs, timeout=0.25,
+                                  return_when=FIRST_EXCEPTION)
+            with lock:
+                got = sum(s[2] for s in segments)
+            if progress_cb:
+                progress_cb(got, total)
+            if time.monotonic() - last_meta > 1.0:
+                save_meta()
+                last_meta = time.monotonic()
+            if cancel_event is not None and cancel_event.is_set():
+                raise _CancelledDownload()
+            for f in done:
+                if f.exception() is not None:
+                    raise f.exception()
+            if not not_done:
+                break
+    except BaseException:
+        # stop the other ranges, keep their progress for a resume
+        halt.set()
+        pool.shutdown(wait=True, cancel_futures=True)
+        save_meta()
+        raise
+    pool.shutdown(wait=True)
+    save_meta()
+    if os.path.getsize(part_path) != total or any(
+            s[0] + s[2] <= s[1] for s in segments):
+        raise _RetryDownload("incomplete parallel download")
+    os.replace(part_path, dest_path)
+    _discard_part("", meta_path)
+
+
 def download_file(
     url: str,
     dest_path: str,
     progress_cb=None,
     cancel_event: threading.Event | None = None,
     chunk_size: int = DOWNLOAD_CHUNK_SIZE,
+    connections: int = DOWNLOAD_CONNECTIONS,
 ) -> str:
     """Stream *url* to *dest_path* (atomic ``.part`` rename).
 
@@ -837,11 +1001,39 @@ def download_file(
     byte-range resume from the ``.part`` file, ``Accept-Encoding: identity``
     so byte counts match the wire, and a final size check against
     Content-Length before the file is accepted.
+
+    When the server serves byte ranges and the file is big enough, the
+    video is fetched over up to *connections* (default 32) parallel ranges
+    instead - see :func:`_download_parallel`. Anything that goes wrong with
+    ranges falls back to the single-stream path below.
     Returns *dest_path*.
     """
     os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
     part_path = dest_path + ".part"
     meta_path = dest_path + ".part.meta"
+
+    total = _probe_ranges(url) if connections > 1 else None
+    if total and total >= 2 * MIN_SEGMENT_SIZE:
+        try:
+            _download_parallel(url, dest_path, part_path, meta_path, total,
+                               progress_cb, cancel_event, chunk_size,
+                               connections)
+            return dest_path
+        except _CancelledDownload:
+            raise XGrabError("Cancelled")
+        except urllib.error.HTTPError as exc:
+            raise XGrabError(f"Download failed (HTTP {exc.code}).") from exc
+        except (_NoRangeSupport, _RetryDownload, http.client.HTTPException,
+                OSError):
+            pass   # fall through to the single-stream path
+    # a parallel .part is preallocated (full size, holes inside) - it must
+    # never be "resumed" by the single stream, which appends at its end
+    try:
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            if "segments" in json.load(fh):
+                _discard_part(part_path, meta_path)
+    except (OSError, ValueError):
+        pass
 
     attempts = DOWNLOAD_RETRIES + 1
     last_exc: Exception | None = None

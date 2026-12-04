@@ -186,7 +186,7 @@ def iife(js: str) -> str:
 
 # The dialog restyles itself with the same palette as the main window, but
 # this module cannot import the GUI module (circular import), so the hex
-# values live here, mirrored from xvidgrab_desktop_qt.py.
+# values live here, mirrored from xvidgrab_desktop.py.
 _PALETTE = {
     "BG": "#07060b",
     "SURFACE": "#0d0c14",
@@ -208,7 +208,7 @@ def core_hex(name: str) -> str:
 # --------------------------------------------------------------------------
 
 try:  # pragma: no cover - exercised implicitly by the import machinery
-    from PySide6.QtCore import QEventLoop, QObject, QTimer, QUrl
+    from PySide6.QtCore import QEventLoop, QObject, Qt, QTimer, QUrl
     from PySide6.QtWidgets import (
         QApplication,
         QDialog,
@@ -702,9 +702,21 @@ if _QT_OK:
 
         def __init__(
             self, parent, url: str, stop_event=None, on_new_ids=None,
-            modal: bool = True,
+            modal: bool = True, headless: bool = True,
         ) -> None:
             super().__init__(parent)
+            # HEADLESS by default: the collector runs in a real, sized
+            # window (X only mounts its video players inside a live
+            # viewport - same reason as the resolve view) parked far
+            # off-screen as a tool window: no taskbar button, no focus
+            # steal, nothing on screen. Progress shows in the main window's
+            # status line. The window only comes on screen when X asks for
+            # a login (see _reveal), and goes back off-screen afterwards.
+            self.headless = headless
+            self._revealed = not headless
+            if headless:
+                self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint)
+                self.setAttribute(Qt.WA_ShowWithoutActivating, True)
             self.kind = xsearch.page_kind(url)  # chat | search | profile | page
             self.setWindowTitle(
                 f"{core.APP_NAME} - {self.kind.capitalize()}"
@@ -798,7 +810,51 @@ if _QT_OK:
 
             self.view.load(QUrl(url))
             self._timer.start(int(POLL_INTERVAL * 1000))
+            if headless:
+                self.move(-32000, -32000)
             self._watchdog.start(10_000)
+
+        # -------------------------------------------------- headless window
+        def _reveal(self) -> None:
+            """X wants a login: bring the window on screen (centred on the
+            main window) so the user can log in right here."""
+            if self._revealed or self._closed:
+                return
+            self._revealed = True
+            self.setWindowFlags(Qt.Dialog)
+            self.setAttribute(Qt.WA_ShowWithoutActivating, False)
+            par = self.parentWidget()
+            ref = par.frameGeometry() if par is not None else (
+                QApplication.primaryScreen().availableGeometry())
+            self.move(ref.center().x() - self.width() // 2,
+                      ref.center().y() - self.height() // 2)
+            self.show()
+            self.raise_()
+            self.activateWindow()
+
+        def _conceal(self) -> None:
+            """Logged in: back to headless (off-screen, no taskbar)."""
+            if not (self.headless and self._revealed) or self._closed:
+                return
+            self._revealed = False
+            self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint)
+            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            self.move(-32000, -32000)
+            self.show()
+            par = self.parentWidget()
+            if par is not None:
+                par.activateWindow()
+
+        def _show_login(self, msg: str | None = None) -> None:
+            self.banner.setVisible(True)
+            if msg:
+                self._set_status(msg)
+            else:
+                self._set_status(
+                    "X login required - the login window is open. Log in "
+                    "there once; collecting continues automatically."
+                )
+            self._reveal()
 
         # ------------------------------------------------------------ utils
         def _ping(self) -> None:
@@ -817,7 +873,7 @@ if _QT_OK:
             if time.monotonic() - self._last_cb > STALL_TIMEOUT:
                 self.error = (
                     "The embedded browser stopped responding.\n"
-                    "Close this window and press Fetch videos again."
+                    "Press Fetch videos again."
                 )
                 self._finish()
 
@@ -901,10 +957,9 @@ if _QT_OK:
                 if login:
                     if not self._told_login:
                         self._told_login = True
-                        self.banner.setVisible(True)
-                        self._set_status(
-                            "Log in to see this chat - the collector "
-                            "keeps watching..."
+                        self._show_login(
+                            "Log in to see this chat - the login window is "
+                            "open, the collector keeps watching..."
                         )
                 elif (
                     int(state.get("videos") or 0) > 0
@@ -919,6 +974,7 @@ if _QT_OK:
             if arts > 0 and on_target:
                 # goal state reached - start the scroll loop
                 self.banner.setVisible(False)
+                self._conceal()
                 self._phase = "scrolling"
                 self._scroll_started = time.monotonic()
                 self._set_status(
@@ -930,7 +986,7 @@ if _QT_OK:
             if login:
                 if not self._told_login:
                     self._told_login = True
-                    self.banner.setVisible(True)
+                    self._show_login()
             elif (
                 self._told_login
                 and not login
@@ -996,6 +1052,7 @@ if _QT_OK:
             mounted video is nudged to play and the history scrolls up.
             """
             self.banner.setVisible(False)
+            self._conceal()
             self._phase = "chat"
             self._scroll_started = time.monotonic()
             try:

@@ -25,12 +25,8 @@ log in right inside the XVidGrab window (once; the app remembers you). The
 **Multiple pages** window adds several links at once, joining the
 already-running fetch.
 
-Two polished interfaces are included, both with **list view and grid view**:
-
-| Build | GUI toolkit | File |
-|---|---|---|
-| `XVidGrab-Desktop-Qt.exe` | PySide6 / Qt (recommended) | `xvidgrab_desktop_qt.py` |
-| `XVidGrab-Desktop.exe` | Tkinter (lightweight alternative) | `xvidgrab_desktop.py` |
+One app, `XVidGrab-Desktop.exe` (PySide6 / Qt, `xvidgrab_desktop.py`), with
+**list view and grid view**.
 
 No accounts, no API keys, no cookies, no telemetry. Video discovery uses the
 same public embed data source X serves to every website on the internet.
@@ -38,11 +34,11 @@ same public embed data source X serves to every website on the internet.
 ## Screenshots
 
 **Grid view** — thumbnail cards with checkboxes, quality badges and durations
-(Tkinter build, live SpaceX post with four videos):
+(live SpaceX post with four videos):
 
 ![Grid view](docs/grid-view.png)
 
-**List view** — compact rows with per-video download status (Qt build):
+**List view** — compact rows with per-video download status:
 
 ![List view](docs/list-view.png)
 
@@ -86,12 +82,15 @@ same public embed data source X serves to every website on the internet.
 - **Multiple links in one paste** — paste a whole list of links; every X
   link in it is fetched (`t.co` short links are resolved too, and a lone
   `@username` or bare tweet id works as well)
-- **Parallel downloads with live progress** — per-video percentage, overall
-  progress bar, cancel any time
+- **Fast parallel downloads** — every video is split into up to 32 byte
+  ranges that download at the same time (resumable; falls back to one
+  stream when the server does not serve ranges), with per-video percentage,
+  overall progress bar and cancel any time
 - **Sensible file names** — `@user-<post id>-<quality>.mp4`, saved to
   `Downloads\XVidGrab` by default (configurable)
-- **Two GUIs, one engine** — a light Tkinter build and a Qt (PySide6) build,
-  sharing the same `xgrab_core.py` engine
+- **Headless page collection** — profile, search and chat pages are
+  collected in an off-screen browser; a window appears only when X asks
+  you to log in
 
 ## How page fetching works
 
@@ -121,9 +120,8 @@ engine Edge uses):
    pages**, paste one per line, press **Add to fetch list**, and they join
    the running fetch automatically.
 
-The lightweight Tkinter build keeps the legacy route (selenium + a real Edge
-window with its own `XVidGrab-EdgeProfile`); it needs Microsoft Edge
-installed. The Qt build needs nothing beyond the app itself.
+The app needs nothing beyond itself; if the built-in browser is ever
+missing it falls back to Microsoft Edge (selenium).
 
 ## Requirements
 
@@ -138,8 +136,7 @@ installed. The Qt build needs nothing beyond the app itself.
 
 1. Run the app:
 
-       python xvidgrab_desktop_qt.py     (Qt build, recommended)
-       python xvidgrab_desktop.py        (Tkinter build)
+       python xvidgrab_desktop.py
 
 2. Copy **any x.com link** — for example
    `https://x.com/SpaceX/status/2122355344576037338`, a profile like
@@ -164,10 +161,8 @@ installed. The Qt build needs nothing beyond the app itself.
 - Works with **public** content. Deleted or private posts can't be fetched
   (you'll get a clear error message instead); age-gated/sensitive posts are
   recovered through the in-app logged-in session when possible.
-- Timelines, search and DM chats need an X login (X requires it); in the Qt
-  build you log in once **inside the app window** and the app remembers you
-  (the Tkinter build asks inside its Edge window instead, and its DM-chat
-  support needs the Qt build's embedded browser).
+- Timelines, search and DM chats need an X login (X requires it); the
+  login window opens by itself the first time and the app remembers you.
 - Animated GIFs are downloaded as looping MP4 videos (that is how X serves
   them).
 - If X changes its public embed data, the engine may need an update — pull
@@ -184,14 +179,13 @@ it from the [xvidgrab releases](https://github.com/abaduchanna/xvidgrab/releases
 
 ## Building the EXE (optional)
 
-Both EXEs build automatically on every push via GitHub Actions
+The EXE builds automatically on every push via GitHub Actions
 (`.github/workflows/build.yml`). To build locally on Windows:
 
     python -m pip install -r requirements.txt pyinstaller
     python -m PyInstaller xvidgrab_desktop.spec --noconfirm --clean
-    python -m PyInstaller xvidgrab_desktop_qt.spec --noconfirm --clean
 
-The EXEs appear in `dist\XVidGrab-Desktop.exe` and `dist\XVidGrab-Desktop-Qt.exe`.
+The EXE appears in `dist\XVidGrab-Desktop.exe`.
 
 ## Legal
 
