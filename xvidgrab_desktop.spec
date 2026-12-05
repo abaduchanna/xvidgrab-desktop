@@ -26,19 +26,9 @@ pyz = PYZ(a.pure)
 
 # Static image while the onefile EXE unpacks; boot_splash.py takes over
 # with the live loading bar as soon as Python is running.
-splash = Splash(
-    'splash.png',
-    binaries=a.binaries,
-    datas=a.datas,
-    minify_script=True,
-    always_on_top=True,
-)
-
 exe = EXE(
     pyz,
     a.scripts,
-    splash,
-    splash.binaries,
     a.binaries,
     a.datas,
     [],

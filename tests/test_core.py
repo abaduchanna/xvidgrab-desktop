@@ -264,6 +264,35 @@ class TestFetchTweetTombstone:
                 )
 
 
+    def test_resolve_fallback_used_on_404(self):
+        import urllib.error
+        err = urllib.error.HTTPError("u", 404, "nf", {}, None)
+        fake_item = object()
+        with mock.patch.object(core, "_http_get", side_effect=err):
+            items = core.fetch_videos(
+                "https://x.com/u/status/123", resolve_fallback=lambda tid: [fake_item]
+            )
+        assert items == [fake_item]
+
+    def test_resolve_fallback_used_when_public_payload_has_no_video(self):
+        raw = json.dumps({"id_str": "123", "mediaDetails": []}).encode()
+        fake_item = object()
+        with mock.patch.object(core, "_http_get", return_value=raw):
+            items = core.fetch_videos(
+                "https://x.com/u/status/123", resolve_fallback=lambda tid: [fake_item]
+            )
+        assert items == [fake_item]
+
+    def test_resolve_fallback_used_on_rate_limit(self):
+        import urllib.error
+        err = urllib.error.HTTPError("u", 429, "rl", {}, None)
+        fake_item = object()
+        with mock.patch.object(core, "_http_get", side_effect=err),                 mock.patch.object(core.time, "sleep"):
+            items = core.fetch_videos(
+                "https://x.com/u/status/123", resolve_fallback=lambda tid: [fake_item]
+            )
+        assert items == [fake_item]
+
 # ---------------------------------------------------------------- selection
 class TestPickFormat:
     def test_best(self):

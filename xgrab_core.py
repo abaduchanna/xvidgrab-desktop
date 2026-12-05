@@ -169,6 +169,11 @@ class RateLimitError(XGrabError):
     giving up on it."""
 
 
+class NotFoundError(XGrabError):
+    """404 from the public syndication endpoint. Also what X returns for a
+    protected account's post, which a logged-in follower can still see -
+    so callers with an authenticated fallback retry it there."""
+
 class TombstoneError(XGrabError):
     """X's public (no-login) syndication endpoint refuses to serve this
     post - age-restricted/sensitive content, or a suspended/limited
@@ -332,7 +337,7 @@ def fetch_tweet(tweet_id: str) -> dict:
             break
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                raise XGrabError(
+                raise NotFoundError(
                     "Post not found - it may be deleted, private, or the link is wrong."
                 ) from exc
             if exc.code in (403, 429):
@@ -367,9 +372,9 @@ def fetch_tweet(tweet_id: str) -> dict:
         # in-app search browser has) can still SEE the post, which is why
         # this looks like a contradiction from the scroll/resolve flow.
         raise TombstoneError(
-            "This post is age-restricted, sensitive, or otherwise limited - "
-            "X won't serve it through the public (no-login) API this app "
-            "uses, even though a logged-in browser can see it."
+            "This post is age-restricted, sensitive, or otherwise limited. "
+            "Log in to X in XVidGrab's built-in browser so it can be "
+            "fetched through your own account."
         )
     return data
 
@@ -493,15 +498,23 @@ def fetch_videos(url: str, resolve_fallback=None) -> list[VideoItem]:
     if not m:
         raise XGrabError("That does not look like an X post link.")
     tweet_id = m.group(2)
+    # The public syndication endpoint is tried first (fast, no browser).
+    # Anything it can't answer - limited/sensitive (tombstone), protected
+    # or missing (404), rate-limited, or a payload without the video - is
+    # retried through the logged-in session when the caller provides one.
     try:
         data = fetch_tweet(tweet_id)
         items = parse_videos(data, tweet_id)
-    except TombstoneError:
+    except (TombstoneError, NotFoundError, RateLimitError):
         if resolve_fallback:
             items = resolve_fallback(tweet_id) or []
             if items:
                 return items
         raise
+    if not items and resolve_fallback:
+        items = resolve_fallback(tweet_id) or []
+        if items:
+            return items
     if not items:
         dumped = _dump_debug_json(tweet_id, data)
         msg = "No videos found in that post - it may contain only photos."

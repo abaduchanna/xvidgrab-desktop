@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import xgrab_core as core  # noqa: E402
 import xgrab_search as xsearch  # noqa: E402
 import xgrab_webview as xweb  # noqa: E402
 
@@ -332,3 +333,37 @@ class TestBuildDmItems:
             ["https://video.twimg.com/dm/1/avc1/720x720/a.m3u8"]
         )
         assert items == []
+
+
+
+GQL_DETAIL = {"data": {"threaded_conversation_with_injections_v2": {"instructions": [{"entries": [{"content": {"itemContent": {"tweet_results": {"result": {
+    "__typename": "TweetWithVisibilityResults",
+    "tweet": {
+        "rest_id": "555",
+        "core": {"user_results": {"result": {"core": {"screen_name": "alice"}}}},
+        "legacy": {
+            "full_text": "clip",
+            "extended_entities": {"media": [{
+                "type": "video",
+                "media_url_https": "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/a.jpg",
+                "video_info": {"duration_millis": 4000, "variants": [
+                    {"content_type": "application/x-mpegURL", "url": "https://video.twimg.com/a.m3u8"},
+                    {"content_type": "video/mp4", "bitrate": 832000, "url": "https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/640x360/a.mp4"},
+                    {"content_type": "video/mp4", "bitrate": 2176000, "url": "https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/1280x720/b.mp4"},
+                ]},
+            }]},
+        },
+    },
+}}}}}]}]}}}
+
+
+def test_tweet_from_graphql_finds_protected_or_limited_tweet():
+    tweet = xweb.tweet_from_graphql([json.dumps(GQL_DETAIL)], "555")
+    assert tweet["user"]["screen_name"] == "alice"
+    items = core.parse_videos(tweet, "555")
+    assert len(items) == 1
+    assert items[0].best.height == 720
+
+
+def test_tweet_from_graphql_missing_id_returns_none():
+    assert xweb.tweet_from_graphql([json.dumps(GQL_DETAIL), "not json"], "999") is None

@@ -202,6 +202,54 @@ def core_hex(name: str) -> str:
     return _PALETTE[name]
 
 
+def tweet_from_graphql(payloads, tweet_id: str) -> dict | None:
+    """Find *tweet_id* in captured X web GraphQL responses (TweetDetail /
+    TweetResultByRestId) and reshape it into the syndication layout that
+    core.parse_videos() already understands. Returns None when the tweet
+    is not in any payload."""
+    def find(node):
+        if isinstance(node, dict):
+            if str(node.get("rest_id") or "") == tweet_id and isinstance(node.get("legacy"), dict):
+                return node
+            for v in node.values():
+                hit = find(v)
+                if hit is not None:
+                    return hit
+        elif isinstance(node, list):
+            for v in node:
+                hit = find(v)
+                if hit is not None:
+                    return hit
+        return None
+
+    def reshape(node) -> dict:
+        if node.get("__typename") == "TweetWithVisibilityResults" and isinstance(node.get("tweet"), dict):
+            node = node["tweet"]
+        legacy = node.get("legacy") or {}
+        user = ((node.get("core") or {}).get("user_results") or {}).get("result") or {}
+        screen = (user.get("core") or {}).get("screen_name") or (user.get("legacy") or {}).get("screen_name") or "x"
+        out = {
+            "id_str": str(node.get("rest_id") or legacy.get("id_str") or ""),
+            "text": legacy.get("full_text") or "",
+            "user": {"screen_name": screen},
+            "mediaDetails": (legacy.get("extended_entities") or {}).get("media") or [],
+        }
+        quoted = (node.get("quoted_status_result") or {}).get("result")
+        if isinstance(quoted, dict):
+            out["quoted_tweet"] = reshape(quoted)
+        return out
+
+    for raw in payloads or []:
+        try:
+            data = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            continue
+        node = find(data)
+        if node is not None:
+            return reshape(node)
+    return None
+
+
 # --------------------------------------------------------------------------
 # Qt section - everything below needs PySide6 + QtWebEngineWidgets, and is
 # guarded so the module stays importable (and testable) without them.
@@ -220,6 +268,7 @@ try:  # pragma: no cover - exercised implicitly by the import machinery
     from PySide6.QtWebEngineCore import (
         QWebEnginePage,
         QWebEngineProfile,
+        QWebEngineScript,
         QWebEngineUrlRequestInterceptor,
     )
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -429,6 +478,68 @@ if _QT_OK:
     _resolve_view = None
     _resolve_page = None
 
+    _GQL_CAPTURE_JS = r"""
+(function(){
+  if (window.__xvgGql) return;
+  window.__xvgGql = [];
+  var RE = /\/i\/api\/graphql\/[^\/]+\/(TweetDetail|TweetResultByRestId)/;
+  function keep(t){ try { if (t) { window.__xvgGql.push(t); if (window.__xvgGql.length > 6) window.__xvgGql.shift(); } } catch(e){} }
+  var of = window.fetch;
+  if (of) window.fetch = function(input, init){
+    var u = (typeof input === 'string') ? input : (input && input.url) || '';
+    var p = of.apply(this, arguments);
+    if (RE.test(u)) p.then(function(r){ r.clone().text().then(keep).catch(function(){}); }).catch(function(){});
+    return p;
+  };
+  var oo = XMLHttpRequest.prototype.open, os = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function(m, u){ this.__xvgU = String(u || ''); return oo.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function(){
+    var x = this;
+    if (RE.test(x.__xvgU || '')) x.addEventListener('load', function(){
+      try { keep(x.responseType === '' || x.responseType === 'text' ? x.responseText : JSON.stringify(x.response)); } catch(e){}
+    });
+    return os.apply(this, arguments);
+  };
+})();
+"""
+
+    GQL_WAIT_MS = 6000
+    GQL_POLL_MS = 300
+
+    def _await_graphql_tweet(page, tweet_id: str):
+        """Poll the page's captured GraphQL responses until *tweet_id*
+        shows up (or GQL_WAIT_MS passes). Returns the reshaped tweet dict
+        or None."""
+        deadline = time.monotonic() + GQL_WAIT_MS / 1000.0
+        while time.monotonic() < deadline:
+            box = {"v": None}
+            loop = QEventLoop()
+
+            def got(value) -> None:
+                box["v"] = value
+                loop.quit()
+
+            page.runJavaScript(
+                "JSON.stringify(window.__xvgGql || [])", got
+            )
+            t = QTimer()
+            t.setSingleShot(True)
+            t.timeout.connect(loop.quit)
+            t.start(1500)
+            loop.exec()
+            t.stop()
+            try:
+                payloads = json.loads(box["v"]) if isinstance(box["v"], str) else []
+            except ValueError:
+                payloads = []
+            tweet = tweet_from_graphql(payloads, tweet_id)
+            if tweet is not None:
+                return tweet
+            pause = QEventLoop()
+            QTimer.singleShot(GQL_POLL_MS, pause.quit)
+            pause.exec()
+        return None
+
     def _ensure_resolve_view():
         """One hidden, off-screen QWebEngineView reused for every resolve,
         instead of a fresh view+page per tweet. Two reasons: (1) repeatedly
@@ -444,6 +555,19 @@ if _QT_OK:
         global _resolve_view, _resolve_page
         if _resolve_view is None:
             _resolve_page = QWebEnginePage(shared_profile())
+            # Record X's own TweetDetail/TweetResultByRestId GraphQL
+            # responses as the page makes them. They are sent with the
+            # logged-in session's headers, so they carry the full video
+            # variants even for posts the public syndication API refuses -
+            # no query ids or tokens to hard-code, and no need to wait for
+            # the player to mount.
+            cap = QWebEngineScript()
+            cap.setName("xvidgrab-gql-capture")
+            cap.setInjectionPoint(QWebEngineScript.DocumentCreation)
+            cap.setWorldId(QWebEngineScript.MainWorld)
+            cap.setRunsOnSubFrames(False)
+            cap.setSourceCode(_GQL_CAPTURE_JS)
+            _resolve_page.scripts().insert(cap)
             # A bare QWebEnginePage with no attached view has no real
             # viewport - X (like most modern sites) only mounts the actual
             # video player when its element is "visible"
@@ -528,6 +652,15 @@ if _QT_OK:
             pass  # the shared page is reused - never leave a stale
             # per-call connection attached, or every future resolve's
             # loadFinished would also re-fire every earlier call's closure
+
+        if state["loaded"]:
+            tweet = _await_graphql_tweet(page, tweet_id)
+            if tweet is not None:
+                interceptor.target_tweet_id = ""
+                view.hide()
+                # authoritative answer from X itself: the post's real
+                # videos, or [] when it genuinely has none
+                return core.parse_videos(tweet, tweet_id)
 
         if state["loaded"]:
             # Two separate things can block the real <video> from ever
