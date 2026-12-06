@@ -175,7 +175,7 @@ one-click X video downloader for Chromium & Firefox) under
 [`extension/`](extension/) — including the v1.2.0 search-page fix and the
 Fetch All scroll-to-end collector. See
 [extension/README.md](extension/README.md) for its documentation, or install
-it from the [xvidgrab releases](https://github.com/abaduchanna/xvidgrab/releases).
+it from the [xvidgrab-desktop releases](https://github.com/abaduchanna/xvidgrab-desktop/releases).
 
 ## Building the EXE (optional)
 

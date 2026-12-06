@@ -93,7 +93,7 @@ Since v1.1.0 the extension ships as Manifest V3 for every Chromium-based
 browser. One package works in all of them:
 
 1. Download `XVidGrab_Extension_Chrome.zip` from the
-   [releases page](https://github.com/abaduchanna/xvidgrab/releases/latest)
+   [releases page](https://github.com/abaduchanna/xvidgrab-desktop/releases/latest)
    and unzip it into a folder you keep (e.g. `C:\XVidGrab`).
 2. Open the extensions page:
    `chrome://extensions` (Chrome), `edge://extensions` (Edge),
@@ -114,7 +114,7 @@ documented, supported route.)
 ### Temporary (any Firefox, no signing — works right now)
 
 1. Download `XVidGrab_Extension_Firefox.xpi` from the
-   [releases page](https://github.com/abaduchanna/xvidgrab/releases/latest).
+   [releases page](https://github.com/abaduchanna/xvidgrab-desktop/releases/latest).
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and pick the `.xpi` file (or the
    `manifest.json` inside the unzipped folder).
@@ -204,8 +204,8 @@ HLS master playlists are listed for information but not downloaded.
 ## Build from source
 
 ```bash
-git clone https://github.com/abaduchanna/xvidgrab.git
-cd xvidgrab
+git clone https://github.com/abaduchanna/xvidgrab-desktop.git
+cd xvidgrab-desktop/extension
 npm install --global web-ext   # once
 web-ext lint --ignore-files tests
 web-ext build --ignore-files tests --artifacts-dir ../dist
