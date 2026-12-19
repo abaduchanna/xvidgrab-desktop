@@ -27,9 +27,9 @@
 
   <div class="fetchrow">
     <div class="fetchrow-btns">
-      <button id="runAll" class="btn primary">Run (scroll + auto-download)</button>
-      <button id="fetchAll" class="btn secondary">Fetch all (collect only)</button>
-      <button id="fetchStop" class="btn stop" hidden>Stop</button>
+      <button id="runAll" class="btn primary" title="Run (scroll + auto-download)">Run (scroll + auto-download)</button>
+      <button id="fetchAll" class="btn secondary" title="Fetch all (collect only)">Fetch all (collect only)</button>
+      <button id="fetchStop" class="btn stop" hidden title="Stop">Stop</button>
     </div>
     <span id="fetchStatus" class="fetch-status">Run scrolls the page and downloads every video it finds, as it finds them. You can still click any video's own Download button at any time, during or after a run.</span>
     <div id="runLog" class="run-log" hidden></div>
@@ -38,7 +38,7 @@
   <section class="linkfetch">
     <div class="sec-row">
       <div class="sec-title">Fetch from links</div>
-      <button id="addLinksBtn" class="mini-btn">+ Add links</button>
+      <button id="addLinksBtn" class="mini-btn" title="+ Add links">+ Add links</button>
     </div>
     <div id="queueEmpty" class="queue-empty">
       Paste any x.com link &mdash; a profile, a post, or a search. XVidGrab opens the page,
@@ -49,9 +49,9 @@
     <div class="queue-actions">
       <span id="queueStatus" class="queue-status"></span>
       <span class="queue-btns">
-        <button id="queueFetch" class="mini-btn primary" hidden>Fetch</button>
-        <button id="queueStop" class="mini-btn stop" hidden>Stop</button>
-        <button id="queueClear" class="mini-btn" hidden>Clear finished</button>
+        <button id="queueFetch" class="mini-btn primary" hidden title="Fetch">Fetch</button>
+        <button id="queueStop" class="mini-btn stop" hidden title="Stop">Stop</button>
+        <button id="queueClear" class="mini-btn" hidden title="Clear finished">Clear finished</button>
       </span>
     </div>
   </section>
@@ -65,13 +65,13 @@ https://x.com/username
 https://x.com/username/status/1742...
 https://x.com/search?q=cat%20videos"></textarea>
       <label class="auto-dl-row">
-        <input type="checkbox" id="jobAutoDl" checked />
+        <input type="checkbox" id="jobAutoDl" checked  title="jobAutoDl">
         Download videos as they are found
       </label>
       <div id="linksError" class="links-error" hidden></div>
       <div class="modal-btns">
-        <button id="linksCancel" class="btn secondary">Cancel</button>
-        <button id="linksAddFetch" class="btn primary">Add &amp; fetch</button>
+        <button id="linksCancel" class="btn secondary" title="Cancel">Cancel</button>
+        <button id="linksAddFetch" class="btn primary" title="Add &amp;amp; fetch">Add &amp; fetch</button>
       </div>
     </div>
   </div>
@@ -79,20 +79,20 @@ https://x.com/search?q=cat%20videos"></textarea>
   <section class="videos" id="videos"></section>
 
   <div class="actions" id="bulkRow" hidden>
-    <button id="downloadAll" class="btn primary">Download all</button>
+    <button id="downloadAll" class="btn primary" title="Download all">Download all</button>
   </div>
 
   <section class="settings">
     <div class="row">
       <label for="quality">Quality</label>
-      <select id="quality">
+      <select id="quality" title="quality">
         <option value="best">Best available</option>
         <option value="smallest">Smallest file</option>
       </select>
     </div>
     <div class="row">
       <label for="showButtons">Show download buttons on x.com</label>
-      <input type="checkbox" id="showButtons" />
+      <input type="checkbox" id="showButtons"  title="showButtons">
     </div>
   </section>
 
@@ -103,11 +103,12 @@ https://x.com/search?q=cat%20videos"></textarea>
 
   <footer class="foot">
     <span>100% local &middot; no tracking</span>
-    <a href="https://github.com/abaduchanna/xvidgrab-desktop" target="_blank" rel="noreferrer">GitHub</a>
+    <a href="https://github.com/abaduchanna/xvidgrab-desktop" target="_blank" rel="noreferrer" title="GitHub">GitHub</a>
     <span>MIT</span>
   </footer>
 
   <script src="../content/sniff-parse.js"></script>
   <script src="popup.js"></script>
+<script src="ui_tooltips.js" defer></script>
 </body>
 </html>
