@@ -112,6 +112,51 @@ QFrame#card {{ background: {CARD}; border: 1px solid {BORDER};
 """
 
 
+# --- AUTO-TOOLTIP (hover) injection: Qt buttons get a tooltip matching their label ---
+def _install_auto_tooltips_qt():
+    try:
+        from PySide6 import QtWidgets
+    except Exception:
+        return
+
+    def _patch(cls):
+        if getattr(cls, '_auto_tip_patched', False):
+            return
+        _orig_init = cls.__init__
+
+        def _patched_init(self, *a, **kw):
+            _orig_init(self, *a, **kw)
+            try:
+                t = self.text()
+                if t and str(t).strip():
+                    self.setToolTip(str(t).strip())
+            except Exception:
+                pass
+
+        cls.__init__ = _patched_init
+        _orig_set_text = cls.setText
+
+        def _patched_set_text(self, text):
+            _orig_set_text(self, text)
+            try:
+                if text and str(text).strip():
+                    self.setToolTip(str(text).strip())
+            except Exception:
+                pass
+
+        cls.setText = _patched_set_text
+        cls._auto_tip_patched = True
+
+    for _cls in (QtWidgets.QPushButton, QtWidgets.QToolButton):
+        try:
+            _patch(_cls)
+        except Exception:
+            pass
+
+
+_install_auto_tooltips_qt()
+# --- END AUTO-TOOLTIP injection ---
+
 def _placeholder_pixmap(w: int, h: int) -> QPixmap:
     img = Image.new("RGB", (w * 2, h * 2), THUMB_BG)
     from PIL import ImageDraw
