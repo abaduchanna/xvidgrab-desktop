@@ -1416,6 +1416,11 @@ def main() -> None:
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
     app = QApplication(sys.argv)
     try:
+        import ui_tooltips_qt
+        ui_tooltips_qt.install(app)
+    except Exception:
+        pass  # tooltips are cosmetic
+    try:
         from boot_splash import show_boot_splash
         boot = show_boot_splash(ACCENT)
     except Exception:  # splash is cosmetic - never block startup
