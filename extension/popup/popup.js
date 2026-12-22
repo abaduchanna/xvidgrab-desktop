@@ -170,7 +170,10 @@ function thumbRow(v) {
 function renderVideos(videos, error) {
   const box = el("videos");
   box.textContent = "";
-  currentVideos = Array.isArray(videos) ? videos : [];
+  currentVideos = (Array.isArray(videos) ? videos : []).map((v) =>
+    typeof v.hasMp4 === "boolean" ? v : Object.assign({}, v, {
+      hasMp4: Array.isArray(v.sources) && v.sources.some((s) => s.kind === "mp4")
+    }));
 
   if (!currentVideos.length) {
     const empty = document.createElement("div");

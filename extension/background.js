@@ -211,7 +211,7 @@ function globalListForPopup() {
   const videos = [];
   for (const rec of mediaStore.values()) {
     if (!rec.sources.length) continue;
-    videos.push(rec);
+    videos.push(Object.assign({}, rec, { hasMp4: rec.sources.some((x) => x.kind === "mp4") }));
     if (videos.length >= 500) break;
   }
   return videos;
