@@ -1,0 +1,109 @@
+name: Mac & Linux
+
+# Separate from the Windows build on purpose: a missing Mac runner or a failed
+# port must never hold back the EXE release. Files are added to the release the
+# Windows build has just made (or to the newest one when started by hand).
+# The Intel Mac runner is deliberate: Apple-silicon runners were not available for
+# hours on Dec 22-23, and an Intel build also runs on Apple-silicon Macs (Rosetta).
+on:
+  workflow_run:
+    workflows: ["Build & Release"]
+    types: [completed]
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macOS, runner: macos-15-intel }
+          - { os: Linux, runner: ubuntu-22.04 }
+    env:
+      APP: XVidGrab-Desktop
+      SPEC: xvidgrab_desktop.spec
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb imagemagick libegl1 libgl1 libdbus-1-3 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0 \
+            libnss3 libasound2 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -r requirements.txt pyinstaller pillow
+
+      - name: Build
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            printf '\napp = BUNDLE(exe, name="%s.app", icon="icons/icon.ico", bundle_identifier="com.3sverse.%s", info_plist={"NSHighResolutionCapable": True})\n' \
+              "$APP" "$APP" >> "$SPEC"
+          fi
+          python -m PyInstaller "$SPEC" --noconfirm --clean
+          ls -la dist
+
+      - name: Start the packaged app
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            "dist/$APP.app/Contents/MacOS/$APP" > app.log 2>&1 &
+          else
+            export DISPLAY=:99
+            Xvfb :99 -screen 0 1440x900x24 & sleep 2
+            "dist/$APP" > app.log 2>&1 &
+          fi
+          pid=$!
+          sleep 20
+          if [ "$RUNNER_OS" = macOS ]; then screencapture -x screen.png || true; else import -window root screen.png || true; fi
+          cat app.log
+          kill -0 $pid || { echo "::error::$APP closed during startup"; exit 1; }
+          kill $pid
+
+      - name: Keep the startup screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.os }}
+          path: |
+            screen.png
+            app.log
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Package and add to the release
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            mkdir dmg && cp -R "dist/$APP.app" dmg/ && ln -s /Applications dmg/Applications
+            out="$APP-macOS.dmg"
+            hdiutil create -volname "$APP" -srcfolder dmg -ov -format UDZO "$out"
+          else
+            out="$APP-Linux-x64.tar.gz"
+            tar -C dist -czf "$out" "$APP"
+          fi
+          if [ -n "${{ github.event.workflow_run.run_number }}" ]; then
+            tag="build-${{ github.event.workflow_run.run_number }}"
+          else
+            tag=$(gh release view --json tagName -q .tagName)
+          fi
+          gh release upload "$tag" "$out" --clobber
+          echo "Added $out to $tag"
